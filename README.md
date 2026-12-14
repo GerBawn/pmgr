@@ -11,8 +11,8 @@
 1. 打开 [Releases](https://github.com/GerBawn/pmgr/releases)，下载最新的 `ProjectManager-*-macos.pkg`
 2. 双击安装；应用会放到「应用程序」
 3. 安装脚本会把应用内的 `pmgr` **链接**到 `/usr/local/bin/pmgr`
-   - 若 `/usr/local/bin` 不存在，会创建
-   - 若 `/usr/local/bin/pmgr` 已存在且不是指向本应用这份命令行，**不覆盖**
+   - `/usr/local/bin` 缺失时，安装脚本会创建这个目录
+   - `/usr/local/bin/pmgr` 已经存在时，安装脚本会保留原来的文件
 4. 从「应用程序」启动「项目管理」；终端可直接执行 `pmgr`
 
 ### 或：zip（仅应用）
@@ -21,15 +21,15 @@
 2. 解压后把 **ProjectManager** 拖到「应用程序」
 3. 从「应用程序」启动「项目管理」
 
-zip **不会**把 `pmgr` 放进 PATH。需要命令行时：
+zip 安装后，`pmgr` 留在应用内的 `Contents/Resources/pmgr`。要在终端直接使用时，可以执行：
 
 ```bash
 sudo ln -s /Applications/ProjectManager.app/Contents/Resources/pmgr /usr/local/bin/pmgr
 ```
 
-> 说明：从下一版起 Release 只发布 pkg 和 zip。已发布的 v0.1.1 仍保留当时的 dmg，可继续下载，但之后不会再生成。
+> Release 发布 pkg 和 zip。v0.1.1 另外提供了当时的 dmg，仍可下载。
 
-### Homebrew（不另建 tap 仓库）
+### Homebrew
 
 cask 放在本仓库 `Casks/project-manager.rb`。先 tap 完整 URL，再安装：
 
@@ -53,9 +53,9 @@ brew install --cask project-manager
 shasum -a 256 ProjectManager-<version>-macos.zip
 ```
 
-### 未签名 / 未公证
+### 签名说明
 
-Release 产物仅做 **ad-hoc 签名**，**未经 Apple 公证**。首次打开可能被 Gatekeeper 拦截：
+Release 产物采用 ad-hoc 签名。首次打开时，Gatekeeper 可能要求你确认：
 
 - **推荐：** 右键点击应用 →「打开」→ 再确认「打开」
 - 或：系统设置 → 隐私与安全性 → 点「仍要打开」
@@ -70,11 +70,11 @@ xattr -dr com.apple.quarantine /Applications/ProjectManager.app
 
 ## 已定能力
 
-- 自己写进程管理（不打包 PM2 / Node）
+- 进程管理由应用自己实现，安装包里带有所需的程序
 - 兼容 `project-manager.json` 与 PM2 ecosystem / 全局 PM2 列表
 - 崩溃后自动拉起（`pmgr watch` / 菜单栏应用内嵌）
-- 开机：登录启动应用后，只启动 `autostart: true` 的服务
-- 退出菜单栏应用不停掉已运行项目
+- 开机：登录启动应用后，启动配置了 `autostart: true` 的服务
+- 退出菜单栏应用后，已经在运行的项目继续运行
 
 ## 目录
 
@@ -82,7 +82,7 @@ xattr -dr com.apple.quarantine /Applications/ProjectManager.app
 - `macos/ProjectManager`：SwiftUI 菜单栏应用（macOS 13+）
 - `scripts/package-macos.sh`：在 macOS 上组装 `.app` / zip / pkg
 - `scripts/pkg/postinstall`：pkg 安装后把 `pmgr` 链到 `/usr/local/bin`
-- `Casks/project-manager.rb`：Homebrew cask（本仓库内，无需另建 tap）
+- `Casks/project-manager.rb`：Homebrew cask，放在本仓库内
 - `assets/`：设计稿与图标
 
 ## 在本机构建 CLI
@@ -128,7 +128,7 @@ pmgr json
 }
 ```
 
-若目录已有 PM2 `ecosystem.config.*`，会直接读取，不再生成我们的配置。
+若目录已有 PM2 `ecosystem.config.*`，会直接读取这份已有配置。
 
 ## 本机构建菜单栏应用
 
