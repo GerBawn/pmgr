@@ -7,7 +7,7 @@
 #   APP_AMD64         path to amd64 ProjectManager executable (optional)
 #   SKIP_GO_BUILD=1   skip building Go (use PMGR_* paths)
 #   SKIP_SWIFT_BUILD=1 skip swift build (use APP_* paths)
-#   SKIP_PKG=1        skip .pkg (still builds app / zip / dmg)
+#   SKIP_PKG=1        skip .pkg (still builds app / zip)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,7 +21,7 @@ RES_DIR="$CONTENTS/Resources"
 PKG_ID="local.pmgr.ProjectManager"
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
-  echo "package-macos.sh must run on macOS (needs lipo/codesign/ditto/hdiutil/pkgbuild)" >&2
+  echo "package-macos.sh must run on macOS (needs lipo/codesign/ditto/pkgbuild)" >&2
   exit 1
 fi
 
@@ -95,7 +95,7 @@ echo "==> Ad-hoc codesign"
 codesign --force --deep --sign - "$APP_ROOT"
 codesign --verify --verbose=2 "$APP_ROOT" || true
 
-# --- Zip ---
+# --- Zip (used by Homebrew cask; also a portable app bundle) ---
 ZIP="$DIST/$APP_NAME-$VERSION-macos.zip"
 echo "==> Creating $ZIP"
 (
@@ -103,17 +103,6 @@ echo "==> Creating $ZIP"
   rm -f "$ZIP"
   ditto -c -k --keepParent "$APP_NAME.app" "$(basename "$ZIP")"
 )
-
-# --- DMG (drag to Applications) ---
-DMG="$DIST/$APP_NAME-$VERSION-macos.dmg"
-echo "==> Creating $DMG"
-DMG_STAGE="$DIST/dmg-stage"
-rm -rf "$DMG_STAGE" "$DMG"
-mkdir -p "$DMG_STAGE"
-cp -R "$APP_ROOT" "$DMG_STAGE/"
-ln -s /Applications "$DMG_STAGE/Applications"
-hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG"
-rm -rf "$DMG_STAGE"
 
 # --- PKG (installs app + links CLI into /usr/local/bin) ---
 PKG="$DIST/$APP_NAME-$VERSION-macos.pkg"
@@ -142,8 +131,7 @@ fi
 echo "==> Done"
 echo "APP=$APP_ROOT"
 echo "ZIP=$ZIP"
-echo "DMG=$DMG"
 [[ -n "$PKG" ]] && echo "PKG=$PKG"
-ls -lh "$APP_ROOT/Contents/MacOS/ProjectManager" "$APP_ROOT/Contents/Resources/pmgr" "$ZIP" "$DMG"
+ls -lh "$APP_ROOT/Contents/MacOS/ProjectManager" "$APP_ROOT/Contents/Resources/pmgr" "$ZIP"
 [[ -n "$PKG" ]] && ls -lh "$PKG"
 file "$APP_ROOT/Contents/MacOS/ProjectManager" "$APP_ROOT/Contents/Resources/pmgr"

@@ -15,17 +15,19 @@
    - 若 `/usr/local/bin/pmgr` 已存在且不是指向本应用这份命令行，**不覆盖**
 4. 从「应用程序」启动「项目管理」；终端可直接执行 `pmgr`
 
-### 或：dmg / zip（仅应用）
+### 或：zip（仅应用）
 
-1. 下载 `ProjectManager-*-macos.dmg`（或 `.zip`）
-2. 打开 dmg，把 **ProjectManager** 拖到「应用程序」
+1. 下载 `ProjectManager-*-macos.zip`
+2. 解压后把 **ProjectManager** 拖到「应用程序」
 3. 从「应用程序」启动「项目管理」
 
-dmg / zip **不会**把 `pmgr` 放进 PATH。需要命令行时：
+zip **不会**把 `pmgr` 放进 PATH。需要命令行时：
 
 ```bash
 sudo ln -s /Applications/ProjectManager.app/Contents/Resources/pmgr /usr/local/bin/pmgr
 ```
+
+> 说明：从下一版起 Release 只发布 pkg 和 zip。已发布的 v0.1.1 仍保留当时的 dmg，可继续下载，但之后不会再生成。
 
 ### Homebrew（不另建 tap 仓库）
 
@@ -45,7 +47,7 @@ brew install --cask project-manager
 
 说明见 [Tap Trust](https://docs.brew.sh/Tap-Trust)。cask 会安装 `ProjectManager.app`，并用 `binary` 把 `Contents/Resources/pmgr` 链到 Homebrew 的 `bin`（一般是 `/opt/homebrew/bin/pmgr`）。
 
-发布新版本后，请把 `Casks/project-manager.rb` 里的 `sha256 :no_check` 换成对应 zip 的真实校验和：
+发布新版本后，请更新 `Casks/project-manager.rb` 里对应 zip 的 `sha256`：
 
 ```bash
 shasum -a 256 ProjectManager-<version>-macos.zip
@@ -78,7 +80,7 @@ xattr -dr com.apple.quarantine /Applications/ProjectManager.app
 
 - `cmd/pmgr`、`internal/*`：Go 实现的 CLI 与进程管理（Linux / macOS）
 - `macos/ProjectManager`：SwiftUI 菜单栏应用（macOS 13+）
-- `scripts/package-macos.sh`：在 macOS 上组装 `.app` / zip / dmg / pkg
+- `scripts/package-macos.sh`：在 macOS 上组装 `.app` / zip / pkg
 - `scripts/pkg/postinstall`：pkg 安装后把 `pmgr` 链到 `/usr/local/bin`
 - `Casks/project-manager.rb`：Homebrew cask（本仓库内，无需另建 tap）
 - `assets/`：设计稿与图标
@@ -133,9 +135,9 @@ pmgr json
 需 macOS + Swift toolchain：
 
 ```bash
-# 组装 .app / zip / dmg / pkg（会交叉编译 universal pmgr，并 swift build）
+# 组装 .app / zip / pkg（会交叉编译 universal pmgr，并 swift build）
 ./scripts/package-macos.sh
-# 产物在 dist/ProjectManager.app 、.zip 、.dmg 、.pkg
+# 产物在 dist/ProjectManager.app 、.zip 、.pkg
 ```
 
 开发调试也可：

@@ -91,7 +91,7 @@ jobs:
           lipo -info dist/ProjectManager.app/Contents/MacOS/ProjectManager
           lipo -info dist/ProjectManager.app/Contents/Resources/pmgr
           ls -la dist/ProjectManager.app/Contents dist/ProjectManager.app/Contents/MacOS dist/ProjectManager.app/Contents/Resources
-          ls -lh dist/ProjectManager-*-macos.pkg
+          ls -lh dist/ProjectManager-*-macos.zip dist/ProjectManager-*-macos.pkg
           pkgutil --payload-files "dist/ProjectManager-${VERSION}-macos.pkg" | head -50
 
       - name: Upload to GitHub Release
@@ -111,10 +111,10 @@ jobs:
           3. 安装脚本会把 `pmgr` 链接到 `/usr/local/bin/pmgr`（若该路径已有其他同名文件则跳过，不覆盖）
           4. 从「应用程序」打开「项目管理」，终端可直接用 `pmgr`
 
-          ### 或：dmg / zip（仅应用，命令行不进 PATH）
+          ### 或：zip（仅应用，命令行不进 PATH）
 
-          1. 下载 `ProjectManager-VERSION-macos.dmg`（或 zip）
-          2. 打开 dmg，把 **ProjectManager** 拖到「应用程序」
+          1. 下载 `ProjectManager-VERSION-macos.zip`
+          2. 解压后把 **ProjectManager** 拖到「应用程序」
           3. 从「应用程序」打开「项目管理」
           4. 需要命令行时：`sudo ln -s /Applications/ProjectManager.app/Contents/Resources/pmgr /usr/local/bin/pmgr`
 
@@ -151,14 +151,12 @@ jobs:
           sed -i '' "s/VERSION/${VERSION}/g" dist/RELEASE_NOTES.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
-              "dist/ProjectManager-$VERSION-macos.dmg" \
               "dist/ProjectManager-$VERSION-macos.zip" \
               "dist/ProjectManager-$VERSION-macos.pkg" \
               --clobber
             gh release edit "$TAG" --notes-file dist/RELEASE_NOTES.md
           else
             gh release create "$TAG" \
-              "dist/ProjectManager-$VERSION-macos.dmg" \
               "dist/ProjectManager-$VERSION-macos.zip" \
               "dist/ProjectManager-$VERSION-macos.pkg" \
               --title "pmgr $TAG" \
