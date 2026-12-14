@@ -1,0 +1,170 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without v prefix (e.g. 0.1.0)"
+        required: true
+        default: "0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-arm64:
+    name: Build (arm64)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build Go CLI (darwin/arm64)
+        run: |
+          mkdir -p dist/go
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags="-s -w" -o dist/go/pmgr-arm64 ./cmd/pmgr
+          file dist/go/pmgr-arm64
+
+      - name: Build Swift app (arm64)
+        run: |
+          cd macos/ProjectManager
+          swift build -c release
+          BIN=$(find .build -type f -name ProjectManager -path '*/release/*' | head -1)
+          test -x "$BIN"
+          mkdir -p ../../dist/swift
+          cp "$BIN" ../../dist/swift/ProjectManager-arm64
+          file ../../dist/swift/ProjectManager-arm64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-arm64
+          path: |
+            dist/go/pmgr-arm64
+            dist/swift/ProjectManager-arm64
+
+  build-amd64:
+    name: Build (amd64)
+    runs-on: macos-13
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build Go CLI (darwin/amd64)
+        run: |
+          mkdir -p dist/go
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags="-s -w" -o dist/go/pmgr-amd64 ./cmd/pmgr
+          file dist/go/pmgr-amd64
+
+      - name: Build Swift app (amd64)
+        run: |
+          cd macos/ProjectManager
+          swift build -c release
+          BIN=$(find .build -type f -name ProjectManager -path '*/release/*' | head -1)
+          test -x "$BIN"
+          mkdir -p ../../dist/swift
+          cp "$BIN" ../../dist/swift/ProjectManager-amd64
+          file ../../dist/swift/ProjectManager-amd64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-amd64
+          path: |
+            dist/go/pmgr-amd64
+            dist/swift/ProjectManager-amd64
+
+  release:
+    name: Package & Release
+    needs: [build-arm64, build-amd64]
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            V="${{ github.event.inputs.version }}"
+          else
+            V="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-arm64
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-amd64
+          path: dist
+
+      - name: Package app (universal)
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          SKIP_GO_BUILD: "1"
+          SKIP_SWIFT_BUILD: "1"
+          PMGR_ARM64: dist/go/pmgr-arm64
+          PMGR_AMD64: dist/go/pmgr-amd64
+          APP_ARM64: dist/swift/ProjectManager-arm64
+          APP_AMD64: dist/swift/ProjectManager-amd64
+          DIST_DIR: dist
+        run: |
+          chmod +x scripts/package-macos.sh
+          ./scripts/package-macos.sh
+
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          # Ensure tag exists (workflow_dispatch may not have pushed one)
+          if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag "$TAG"
+            git push origin "$TAG" || true
+          fi
+          NOTES=$(cat <<'EOF'
+## 安装
+
+1. 下载 `ProjectManager-VERSION-macos.dmg`（或 zip）
+2. 打开 dmg，把 **ProjectManager** 拖到「应用程序」
+3. 从「应用程序」打开「项目管理」
+
+### 未公证说明
+
+本版本仅做 ad-hoc 签名，**未**经 Apple 公证。首次打开可能被 Gatekeeper 拦截：
+
+- 右键点击应用 → 选择「打开」→ 再点「打开」
+- 或：系统设置 → 隐私与安全性 → 仍要打开
+
+菜单栏会出现「项目管理」图标。CLI `pmgr` 已打进 `Contents/Resources/pmgr`，一般不必单独安装。
+
+也可把 Resources 里的 `pmgr` 拷到 `PATH` 里当命令行用。
+EOF
+)
+          NOTES=${NOTES//VERSION/$VERSION}
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "dist/ProjectManager-$VERSION-macos.dmg" \
+              "dist/ProjectManager-$VERSION-macos.zip" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              "dist/ProjectManager-$VERSION-macos.dmg" \
+              "dist/ProjectManager-$VERSION-macos.zip" \
+              --title "pmgr $TAG" \
+              --notes "$NOTES"
+          fi

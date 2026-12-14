@@ -1,0 +1,12 @@
+bin/
+*.exe
+.DS_Store
+.swiftpm/
+.build/
+macos/ProjectManager/.build/
+dist/
+.verify-home/
+pmgr-test-home/
+*.dmg
+*.zip
+!assets/**
