@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version without v prefix (e.g. 0.1.0)"
+        description: "Release version without v prefix (e.g. 0.1.1)"
         required: true
-        default: "0.1.0"
+        default: "0.1.1"
 
 permissions:
   contents: write
@@ -42,6 +42,7 @@ jobs:
           swift --version
           go version
           uname -m
+          which pkgbuild
 
       - name: Build Go CLI (darwin arm64 + amd64)
         run: |
@@ -82,7 +83,7 @@ jobs:
           APP_AMD64: ${{ steps.swiftbin.outputs.amd }}
           DIST_DIR: dist
         run: |
-          chmod +x scripts/package-macos.sh
+          chmod +x scripts/package-macos.sh scripts/pkg/postinstall
           ./scripts/package-macos.sh
           echo "--- codesign ---"
           codesign -dv --verbose=4 dist/ProjectManager.app 2>&1 || true
@@ -90,6 +91,8 @@ jobs:
           lipo -info dist/ProjectManager.app/Contents/MacOS/ProjectManager
           lipo -info dist/ProjectManager.app/Contents/Resources/pmgr
           ls -la dist/ProjectManager.app/Contents dist/ProjectManager.app/Contents/MacOS dist/ProjectManager.app/Contents/Resources
+          ls -lh dist/ProjectManager-*-macos.pkg
+          pkgutil --payload-files "dist/ProjectManager-${VERSION}-macos.pkg" | head -50
 
       - name: Upload to GitHub Release
         env:
@@ -101,9 +104,33 @@ jobs:
           cat > dist/RELEASE_NOTES.md <<'EOF'
           ## 安装
 
+          ### 推荐：pkg（会装好命令行）
+
+          1. 下载 `ProjectManager-VERSION-macos.pkg`
+          2. 双击安装；应用会放到「应用程序」
+          3. 安装脚本会把 `pmgr` 链接到 `/usr/local/bin/pmgr`（若该路径已有其他同名文件则跳过，不覆盖）
+          4. 从「应用程序」打开「项目管理」，终端可直接用 `pmgr`
+
+          ### 或：dmg / zip（仅应用，命令行不进 PATH）
+
           1. 下载 `ProjectManager-VERSION-macos.dmg`（或 zip）
           2. 打开 dmg，把 **ProjectManager** 拖到「应用程序」
           3. 从「应用程序」打开「项目管理」
+          4. 需要命令行时：`sudo ln -s /Applications/ProjectManager.app/Contents/Resources/pmgr /usr/local/bin/pmgr`
+
+          ### Homebrew
+
+          ```bash
+          brew tap gerbawn/pmgr https://github.com/GerBawn/pmgr
+          brew install --cask gerbawn/pmgr/project-manager
+          ```
+
+          完全限定名安装会信任该 cask。若要用短名 `project-manager`，先执行：
+
+          ```bash
+          brew trust --cask gerbawn/pmgr/project-manager
+          brew install --cask project-manager
+          ```
 
           ### 未公证说明
 
@@ -118,7 +145,7 @@ jobs:
           xattr -dr com.apple.quarantine /Applications/ProjectManager.app
           ```
 
-          菜单栏会出现「项目管理」图标。CLI `pmgr` 已打进 `Contents/Resources/pmgr`（arm64 + x86_64 通用二进制），一般不必单独安装。
+          菜单栏会出现「项目管理」图标。CLI `pmgr` 在 `Contents/Resources/pmgr`（arm64 + x86_64 通用二进制）。
           EOF
           sed -i '' 's/^          //' dist/RELEASE_NOTES.md
           sed -i '' "s/VERSION/${VERSION}/g" dist/RELEASE_NOTES.md
@@ -126,12 +153,14 @@ jobs:
             gh release upload "$TAG" \
               "dist/ProjectManager-$VERSION-macos.dmg" \
               "dist/ProjectManager-$VERSION-macos.zip" \
+              "dist/ProjectManager-$VERSION-macos.pkg" \
               --clobber
             gh release edit "$TAG" --notes-file dist/RELEASE_NOTES.md
           else
             gh release create "$TAG" \
               "dist/ProjectManager-$VERSION-macos.dmg" \
               "dist/ProjectManager-$VERSION-macos.zip" \
+              "dist/ProjectManager-$VERSION-macos.pkg" \
               --title "pmgr $TAG" \
               --notes-file dist/RELEASE_NOTES.md \
               --target "${GITHUB_SHA}"

@@ -7,16 +7,23 @@
 #   APP_AMD64         path to amd64 ProjectManager executable (optional)
 #   SKIP_GO_BUILD=1   skip building Go (use PMGR_* paths)
 #   SKIP_SWIFT_BUILD=1 skip swift build (use APP_* paths)
+#   SKIP_PKG=1        skip .pkg (still builds app / zip / dmg)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="${DIST_DIR:-$ROOT/dist}"
 APP_NAME="ProjectManager"
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.1.1}"
 APP_ROOT="$DIST/$APP_NAME.app"
 CONTENTS="$APP_ROOT/Contents"
 MACOS_DIR="$CONTENTS/MacOS"
 RES_DIR="$CONTENTS/Resources"
+PKG_ID="local.pmgr.ProjectManager"
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "package-macos.sh must run on macOS (needs lipo/codesign/ditto/hdiutil/pkgbuild)" >&2
+  exit 1
+fi
 
 echo "==> Packaging $APP_NAME.app v$VERSION"
 rm -rf "$APP_ROOT"
@@ -75,8 +82,10 @@ else
 fi
 chmod +x "$MACOS_DIR/ProjectManager"
 
-# --- Info.plist ---
+# --- Info.plist (version from VERSION) ---
 cp "$ROOT/macos/ProjectManager/Resources/Info.plist" "$CONTENTS/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$CONTENTS/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$CONTENTS/Info.plist"
 
 # Optional: PkgInfo
 echo -n 'APPL????' > "$CONTENTS/PkgInfo"
@@ -106,9 +115,35 @@ ln -s /Applications "$DMG_STAGE/Applications"
 hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG"
 rm -rf "$DMG_STAGE"
 
+# --- PKG (installs app + links CLI into /usr/local/bin) ---
+PKG="$DIST/$APP_NAME-$VERSION-macos.pkg"
+if [[ "${SKIP_PKG:-}" == "1" ]]; then
+  echo "==> Skipping pkg (SKIP_PKG=1)"
+  PKG=""
+else
+  echo "==> Creating $PKG"
+  PKG_ROOT="$DIST/pkg-root"
+  PKG_SCRIPTS="$DIST/pkg-scripts"
+  rm -rf "$PKG_ROOT" "$PKG_SCRIPTS" "$PKG"
+  mkdir -p "$PKG_ROOT/Applications" "$PKG_SCRIPTS"
+  cp -R "$APP_ROOT" "$PKG_ROOT/Applications/"
+  cp "$ROOT/scripts/pkg/postinstall" "$PKG_SCRIPTS/postinstall"
+  chmod 755 "$PKG_SCRIPTS/postinstall"
+  pkgbuild \
+    --root "$PKG_ROOT" \
+    --scripts "$PKG_SCRIPTS" \
+    --identifier "$PKG_ID" \
+    --version "$VERSION" \
+    --install-location "/" \
+    "$PKG"
+  rm -rf "$PKG_ROOT" "$PKG_SCRIPTS"
+fi
+
 echo "==> Done"
 echo "APP=$APP_ROOT"
 echo "ZIP=$ZIP"
 echo "DMG=$DMG"
+[[ -n "$PKG" ]] && echo "PKG=$PKG"
 ls -lh "$APP_ROOT/Contents/MacOS/ProjectManager" "$APP_ROOT/Contents/Resources/pmgr" "$ZIP" "$DMG"
+[[ -n "$PKG" ]] && ls -lh "$PKG"
 file "$APP_ROOT/Contents/MacOS/ProjectManager" "$APP_ROOT/Contents/Resources/pmgr"

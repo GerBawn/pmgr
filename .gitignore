@@ -9,5 +9,6 @@ dist/
 pmgr-test-home/
 *.dmg
 *.zip
+*.pkg
 !assets/**
 .gh-device-flow.json

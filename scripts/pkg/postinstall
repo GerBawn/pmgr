@@ -1,0 +1,31 @@
+#!/bin/bash
+# Runs as root during .pkg install. Links the bundled CLI into PATH.
+set -euo pipefail
+
+APP_PMGR="/Applications/ProjectManager.app/Contents/Resources/pmgr"
+LINK="/usr/local/bin/pmgr"
+
+if [[ ! -x "$APP_PMGR" ]]; then
+  echo "postinstall: bundled pmgr missing or not executable: $APP_PMGR" >&2
+  exit 1
+fi
+
+mkdir -p /usr/local/bin
+
+if [[ -L "$LINK" ]]; then
+  target="$(readlink "$LINK")"
+  if [[ "$target" == "$APP_PMGR" ]]; then
+    echo "postinstall: $LINK already points at this app's pmgr"
+    exit 0
+  fi
+  echo "postinstall: skip linking; $LINK is a symlink to $target (not this app)" >&2
+  exit 0
+fi
+
+if [[ -e "$LINK" ]]; then
+  echo "postinstall: skip linking; $LINK already exists and is not this app's pmgr" >&2
+  exit 0
+fi
+
+ln -s "$APP_PMGR" "$LINK"
+echo "postinstall: linked $LINK -> $APP_PMGR"
