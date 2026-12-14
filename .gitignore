@@ -10,3 +10,4 @@ pmgr-test-home/
 *.dmg
 *.zip
 !assets/**
+.gh-device-flow.json

@@ -1,0 +1,139 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without v prefix (e.g. 0.1.0)"
+        required: true
+        default: "0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, package & release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            V="${{ github.event.inputs.version }}"
+          else
+            V="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          swift --version
+          go version
+          uname -m
+
+      - name: Build Go CLI (darwin arm64 + amd64)
+        run: |
+          mkdir -p dist/go
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags="-s -w" -o dist/go/pmgr-arm64 ./cmd/pmgr
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags="-s -w" -o dist/go/pmgr-amd64 ./cmd/pmgr
+          file dist/go/pmgr-arm64 dist/go/pmgr-amd64
+
+      - name: Build Swift app (arm64 + x86_64)
+        run: |
+          cd macos/ProjectManager
+          swift build -c release --arch arm64
+          swift build -c release --arch x86_64
+          echo "--- build tree ---"
+          find .build -type f -name ProjectManager -print | while read -r f; do file "$f"; done
+
+      - name: Locate Swift binaries
+        id: swiftbin
+        run: |
+          ARM=$(find macos/ProjectManager/.build -type f -name ProjectManager -path '*arm64*' -path '*release*' | head -1)
+          AMD=$(find macos/ProjectManager/.build -type f -name ProjectManager -path '*x86_64*' -path '*release*' | head -1)
+          echo "arm=$ARM"
+          echo "amd=$AMD"
+          test -n "$ARM" && test -x "$ARM"
+          test -n "$AMD" && test -x "$AMD"
+          file "$ARM" "$AMD"
+          echo "arm=$ARM" >> "$GITHUB_OUTPUT"
+          echo "amd=$AMD" >> "$GITHUB_OUTPUT"
+
+      - name: Package universal app
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          SKIP_GO_BUILD: "1"
+          SKIP_SWIFT_BUILD: "1"
+          PMGR_ARM64: dist/go/pmgr-arm64
+          PMGR_AMD64: dist/go/pmgr-amd64
+          APP_ARM64: ${{ steps.swiftbin.outputs.arm }}
+          APP_AMD64: ${{ steps.swiftbin.outputs.amd }}
+          DIST_DIR: dist
+        run: |
+          chmod +x scripts/package-macos.sh
+          ./scripts/package-macos.sh
+          echo "--- codesign ---"
+          codesign -dv --verbose=4 dist/ProjectManager.app 2>&1 || true
+          codesign --verify --deep --strict --verbose=2 dist/ProjectManager.app
+          lipo -info dist/ProjectManager.app/Contents/MacOS/ProjectManager
+          lipo -info dist/ProjectManager.app/Contents/Resources/pmgr
+          ls -la dist/ProjectManager.app/Contents dist/ProjectManager.app/Contents/MacOS dist/ProjectManager.app/Contents/Resources
+
+      - name: Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          cat > dist/RELEASE_NOTES.md <<'EOF'
+          ## 安装
+
+          1. 下载 `ProjectManager-VERSION-macos.dmg`（或 zip）
+          2. 打开 dmg，把 **ProjectManager** 拖到「应用程序」
+          3. 从「应用程序」打开「项目管理」
+
+          ### 未公证说明
+
+          本版本仅做 ad-hoc 签名，**未**经 Apple 公证。首次打开可能被 Gatekeeper 拦截：
+
+          - 右键点击应用 → 选择「打开」→ 再点「打开」
+          - 或：系统设置 → 隐私与安全性 → 仍要打开
+
+          若提示「已损坏，无法打开」，在终端执行：
+
+          ```bash
+          xattr -dr com.apple.quarantine /Applications/ProjectManager.app
+          ```
+
+          菜单栏会出现「项目管理」图标。CLI `pmgr` 已打进 `Contents/Resources/pmgr`（arm64 + x86_64 通用二进制），一般不必单独安装。
+          EOF
+          sed -i '' 's/^          //' dist/RELEASE_NOTES.md
+          sed -i '' "s/VERSION/${VERSION}/g" dist/RELEASE_NOTES.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "dist/ProjectManager-$VERSION-macos.dmg" \
+              "dist/ProjectManager-$VERSION-macos.zip" \
+              --clobber
+            gh release edit "$TAG" --notes-file dist/RELEASE_NOTES.md
+          else
+            gh release create "$TAG" \
+              "dist/ProjectManager-$VERSION-macos.dmg" \
+              "dist/ProjectManager-$VERSION-macos.zip" \
+              --title "pmgr $TAG" \
+              --notes-file dist/RELEASE_NOTES.md \
+              --target "${GITHUB_SHA}"
+          fi
+          gh release view "$TAG" --json url,tagName,assets --jq '{url,tagName,assets:[.assets[]|{name,size}]}'
